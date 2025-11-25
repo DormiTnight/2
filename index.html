@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🐍 스네이크 게임</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        
+        .pixel-font {
+            font-family: 'Press Start 2P', cursive;
+        }
+        
+        #gameCanvas {
+            border: 4px solid #10b981;
+            border-radius: 8px;
+            box-shadow: 0 0 30px rgba(16, 185, 129, 0.5);
+        }
+        
+        .snake-gradient {
+            background: linear-gradient(135deg, #10b981 0%, #059669 50%, #047857 100%);
+        }
+        
+        .glow {
+            animation: glow 2s ease-in-out infinite alternate;
+        }
+        
+        @keyframes glow {
+            from { box-shadow: 0 0 20px rgba(16, 185, 129, 0.4); }
+            to { box-shadow: 0 0 40px rgba(16, 185, 129, 0.8); }
+        }
+        
+        .slide-up {
+            animation: slideUp 0.5s ease-out;
+        }
+        
+        @keyframes slideUp {
+            from { transform: translateY(20px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        
+        .rank-item {
+            animation: fadeIn 0.3s ease-out forwards;
+            opacity: 0;
+        }
+        
+        @keyframes fadeIn {
+            to { opacity: 1; }
+        }
+    </style>
+</head>
+<body class="bg-gray-900 min-h-screen">
+    <!-- 로그인 화면 -->
+    <div id="loginScreen" class="min-h-screen flex items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-2xl p-8 w-full max-w-md shadow-2xl border border-emerald-500/30">
+            <div class="text-center mb-8">
+                <div class="text-6xl mb-4">🐍</div>
+                <h1 class="pixel-font text-emerald-400 text-xl mb-2">SNAKE GAME</h1>
+                <p class="text-gray-400 text-sm">로그인하고 최고 점수에 도전하세요!</p>
+            </div>
+            
+            <div id="authContainer">
+                <!-- 로그인 폼 -->
+                <div id="loginForm">
+                    <div class="mb-4">
+                        <label class="block text-emerald-400 text-sm mb-2">이메일</label>
+                        <input type="email" id="loginEmail" 
+                            class="w-full bg-gray-700 text-white rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            placeholder="email@example.com">
+                    </div>
+                    <div class="mb-6">
+                        <label class="block text-emerald-400 text-sm mb-2">비밀번호</label>
+                        <input type="password" id="loginPassword" 
+                            class="w-full bg-gray-700 text-white rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            placeholder="••••••••">
+                    </div>
+                    <button onclick="login()" 
+                        class="w-full snake-gradient text-white font-bold py-3 rounded-lg hover:opacity-90 transition mb-4">
+                        로그인
+                    </button>
+                    <p class="text-center text-gray-400 text-sm">
+                        계정이 없으신가요? 
+                        <span onclick="showRegister()" class="text-emerald-400 cursor-pointer hover:underline">회원가입</span>
+                    </p>
+                </div>
+                
+                <!-- 회원가입 폼 -->
+                <div id="registerForm" class="hidden">
+                    <div class="mb-4">
+                        <label class="block text-emerald-400 text-sm mb-2">닉네임</label>
+                        <input type="text" id="registerName" 
+                            class="w-full bg-gray-700 text-white rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            placeholder="게임에서 사용할 이름">
+                    </div>
+                    <div class="mb-4">
+                        <label class="block text-emerald-400 text-sm mb-2">이메일</label>
+                        <input type="email" id="registerEmail" 
+                            class="w-full bg-gray-700 text-white rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            placeholder="email@example.com">
+                    </div>
+                    <div class="mb-6">
+                        <label class="block text-emerald-400 text-sm mb-2">비밀번호</label>
+                        <input type="password" id="registerPassword" 
+                            class="w-full bg-gray-700 text-white rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            placeholder="6자 이상">
+                    </div>
+                    <button onclick="register()" 
+                        class="w-full snake-gradient text-white font-bold py-3 rounded-lg hover:opacity-90 transition mb-4">
+                        회원가입
+                    </button>
+                    <p class="text-center text-gray-400 text-sm">
+                        이미 계정이 있으신가요? 
+                        <span onclick="showLogin()" class="text-emerald-400 cursor-pointer hover:underline">로그인</span>
+                    </p>
+                </div>
+            </div>
+            
+            <div id="authError" class="hidden mt-4 p-3 bg-red-500/20 border border-red-500 rounded-lg text-red-400 text-sm text-center"></div>
+        </div>
+    </div>
+    <!-- 게임 화면 -->
+    <div id="gameScreen" class="hidden min-h-screen flex flex-col items-center justify-center p-4">
+        <div class="text-center mb-6">
+            <div class="flex items-center justify-between w-full max-w-lg mb-4">
+                <div class="text-left">
+                    <p class="text-gray-400 text-sm">플레이어</p>
+                    <p id="playerName" class="text-emerald-400 font-bold"></p>
+                </div>
+                <div class="text-center">
+                    <p class="text-gray-400 text-sm">점수</p>
+                    <p id="currentScore" class="pixel-font text-2xl text-yellow-400">0</p>
+                </div>
+                <div class="text-right">
+                    <p class="text-gray-400 text-sm">최고 점수</p>
+                    <p id="highScore" class="pixel-font text-xl text-emerald-400">0</p>
+                </div>
+            </div>
+        </div>
+        
+        <canvas id="gameCanvas" width="400" height="400" class="glow"></canvas>
+        
+        <div id="gameControls" class="mt-6 text-center">
+            <button id="startBtn" onclick="startGame()" 
+                class="snake-gradient text-white font-bold py-3 px-8 rounded-lg hover:opacity-90 transition pixel-font text-sm">
+                게임 시작
+            </button>
+            <p class="text-gray-500 text-sm mt-4">⬆️ ⬇️ ⬅️ ➡️ 또는 WASD 키로 이동</p>
+        </div>
+        
+        <!-- 모바일 컨트롤 -->
+        <div class="mt-6 md:hidden">
+            <div class="grid grid-cols-3 gap-2 w-40 mx-auto">
+                <div></div>
+                <button onclick="changeDirection('up')" class="bg-gray-700 text-white p-4 rounded-lg text-2xl">⬆️</button>
+                <div></div>
+                <button onclick="changeDirection('left')" class="bg-gray-700 text-white p-4 rounded-lg text-2xl">⬅️</button>
+                <button onclick="changeDirection('down')" class="bg-gray-700 text-white p-4 rounded-lg text-2xl">⬇️</button>
+                <button onclick="changeDirection('right')" class="bg-gray-700 text-white p-4 rounded-lg text-2xl">➡️</button>
+            </div>
+        </div>
+        
+        <button onclick="logout()" class="mt-6 text-gray-500 hover:text-gray-300 text-sm">
+            로그아웃
+        </button>
+    </div>
+    <!-- 게임 오버 모달 -->
+    <div id="gameOverModal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+        <div class="bg-gray-800 rounded-2xl p-8 w-full max-w-md shadow-2xl border border-emerald-500/30 slide-up">
+            <div class="text-center mb-6">
+                <div class="text-5xl mb-4">💀</div>
+                <h2 class="pixel-font text-red-400 text-xl mb-2">GAME OVER</h2>
+                <p class="text-gray-400">수고하셨습니다!</p>
+            </div>
+            
+            <div class="bg-gray-700/50 rounded-xl p-6 mb-6">
+                <div class="text-center mb-4">
+                    <p class="text-gray-400 text-sm">획득 점수</p>
+                    <p id="finalScore" class="pixel-font text-4xl text-yellow-400">0</p>
+                </div>
+                <div id="newHighScore" class="hidden text-center text-emerald-400 font-bold animate-pulse">
+                    🎉 새로운 최고 기록! 🎉
+                </div>
+            </div>
+            
+            <!-- 순위표 -->
+            <div class="mb-6">
+                <h3 class="text-emerald-400 font-bold mb-3 flex items-center">
+                    <span class="mr-2">🏆</span> 실시간 순위
+                </h3>
+                <div id="leaderboard" class="bg-gray-900/50 rounded-lg p-4 max-h-60 overflow-y-auto">
+                    <div class="text-gray-500 text-center">로딩 중...</div>
+                </div>
+            </div>
+            
+            <div class="flex gap-4">
+                <button onclick="restartGame()" 
+                    class="flex-1 snake-gradient text-white font-bold py-3 rounded-lg hover:opacity-90 transition">
+                    다시 하기
+                </button>
+                <button onclick="closeModal()" 
+                    class="flex-1 bg-gray-700 text-white font-bold py-3 rounded-lg hover:bg-gray-600 transition">
+                    닫기
+                </button>
+            </div>
+        </div>
+    </div>
+    <script>
+        // Firebase 설정 - 실제 사용시 본인의 Firebase 설정으로 교체하세요
+        const firebaseConfig = {
+            apiKey: "AIzaSyDemo-REPLACE-WITH-YOUR-KEY",
+            authDomain: "your-project.firebaseapp.com",
+            databaseURL: "https://your-project-default-rtdb.firebaseio.com",
+            projectId: "your-project",
+            storageBucket: "your-project.appspot.com",
+            messagingSenderId: "123456789",
+            appId: "1:123456789:web:abcdef123456"
+        };
+        // Firebase 초기화
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const database = firebase.database();
+        // 게임 변수
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const gridSize = 20;
+        const tileCount = canvas.width / gridSize;
+        
+        let snake = [];
+        let food = {};
+        let direction = 'right';
+        let nextDirection = 'right';
+        let score = 0;
+        let gameLoop = null;
+        let gameSpeed = 100;
+        let isPlaying = false;
+        let currentUser = null;
+        let userHighScore = 0;
+        // 인증 상태 확인
+        auth.onAuthStateChanged((user) => {
+            if (user) {
+                currentUser = user;
+                loadUserData();
+                showGameScreen();
+            } else {
+                currentUser = null;
+                showLoginScreen();
+            }
+        });
+        // 화면 전환 함수
+        function showLoginScreen() {
+            document.getElementById('loginScreen').classList.remove('hidden');
+            document.getElementById('gameScreen').classList.add('hidden');
+        }
+        function showGameScreen() {
+            document.getElementById('loginScreen').classList.add('hidden');
+            document.getElementById('gameScreen').classList.remove('hidden');
+            initGame();
+        }
+        function showLogin() {
+            document.getElementById('loginForm').classList.remove('hidden');
+            document.getElementById('registerForm').classList.add('hidden');
+            hideError();
+        }
+        function showRegister() {
+            document.getElementById('loginForm').classList.add('hidden');
+            document.getElementById('registerForm').classList.remove('hidden');
+            hideError();
+        }
+        function showError(message) {
+            const errorEl = document.getElementById('authError');
+            errorEl.textContent = message;
+            errorEl.classList.remove('hidden');
+        }
+        function hideError() {
+            document.getElementById('authError').classList.add('hidden');
+        }
+        // 로그인
+        async function login() {
+            const email = document.getElementById('loginEmail').value;
+            const password = document.getElementById('loginPassword').value;
+            
+            if (!email || !password) {
+                showError('이메일과 비밀번호를 입력해주세요.');
+                return;
+            }
+            try {
+                await auth.signInWithEmailAndPassword(email, password);
+            } catch (error) {
+                showError(getErrorMessage(error.code));
+            }
+        }
+        // 회원가입
+        async function register() {
+            const name = document.getElementById('registerName').value;
+            const email = document.getElementById('registerEmail').value;
+            const password = document.getElementById('registerPassword').value;
+            
+            if (!name || !email || !password) {
+                showError('모든 필드를 입력해주세요.');
+                return;
+            }
+            if (password.length < 6) {
+                showError('비밀번호는 6자 이상이어야 합니다.');
+                return;
+            }
+            try {
+                const userCredential = await auth.createUserWithEmailAndPassword(email, password);
+                await userCredential.user.updateProfile({ displayName: name });
+                
+                // 사용자 데이터 저장
+                await database.ref('users/' + userCredential.user.uid).set({
+                    name: name,
+                    email: email,
+                    highScore: 0,
+                    createdAt: Date.now()
+                });
+            } catch (error) {
+                showError(getErrorMessage(error.code));
+            }
+        }
+        // 로그아웃
+        function logout() {
+            if (isPlaying) {
+                endGame();
+            }
+            auth.signOut();
+        }
+        // 에러 메시지 변환
+        function getErrorMessage(code) {
+            const messages = {
+                'auth/email-already-in-use': '이미 사용 중인 이메일입니다.',
+                'auth/invalid-email': '유효하지 않은 이메일 형식입니다.',
+                'auth/user-not-found': '사용자를 찾을 수 없습니다.',
+                'auth/wrong-password': '비밀번호가 올바르지 않습니다.',
+                'auth/weak-password': '비밀번호가 너무 약합니다.',
+                'auth/invalid-credential': '이메일 또는 비밀번호가 올바르지 않습니다.'
+            };
+            return messages[code] || '오류가 발생했습니다. 다시 시도해주세요.';
+        }
+        // 사용자 데이터 로드
+        async function loadUserData() {
+            if (!currentUser) return;
+            
+            const displayName = currentUser.displayName || currentUser.email.split('@')[0];
+            document.getElementById('playerName').textContent = displayName;
+            
+            try {
+                const snapshot = await database.ref('users/' + currentUser.uid + '/highScore').once('value');
+                userHighScore = snapshot.val() || 0;
+                document.getElementById('highScore').textContent = userHighScore;
+            } catch (error) {
+                console.log('데이터 로드 실패:', error);
+            }
+        }
+        // 게임 초기화
+        function initGame() {
+            snake = [
+                { x: 5, y: 10 },
+                { x: 4, y: 10 },
+                { x: 3, y: 10 }
+            ];
+            direction = 'right';
+            nextDirection = 'right';
+            score = 0;
+            gameSpeed = 100;
+            document.getElementById('currentScore').textContent = '0';
+            generateFood();
+            draw();
+        }
+        // 음식 생성
+        function generateFood() {
+            do {
+                food = {
+                    x: Math.floor(Math.random() * tileCount),
+                    y: Math.floor(Math.random() * tileCount)
+                };
+            } while (snake.some(segment => segment.x === food.x && segment.y === food.y));
+        }
+        // 게임 시작
+        function startGame() {
+            if (isPlaying) return;
+            
+            initGame();
+            isPlaying = true;
+            document.getElementById('startBtn').textContent = '게임 중...';
+            document.getElementById('startBtn').disabled = true;
+            
+            gameLoop = setInterval(update, gameSpeed);
+        }
+        // 게임 업데이트
+        function update() {
+            direction = nextDirection;
+            
+            const head = { ...snake[0] };
+            
+            switch (direction) {
+                case 'up': head.y--; break;
+                case 'down': head.y++; break;
+                case 'left': head.x--; break;
+                case 'right': head.x++; break;
+            }
+            // 벽 충돌 확인
+            if (head.x < 0 || head.x >= tileCount || head.y < 0 || head.y >= tileCount) {
+                endGame();
+                return;
+            }
+            // 자기 자신과 충돌 확인
+            if (snake.some(segment => segment.x === head.x && segment.y === head.y)) {
+                endGame();
+                return;
+            }
+            snake.unshift(head);
+            // 음식 먹기
+            if (head.x === food.x && head.y === food.y) {
+                score += 10;
+                document.getElementById('currentScore').textContent = score;
+                generateFood();
+                
+                // 속도 증가
+                if (score % 50 === 0 && gameSpeed > 50) {
+                    gameSpeed -= 10;
+                    clearInterval(gameLoop);
+                    gameLoop = setInterval(update, gameSpeed);
+                }
+            } else {
+                snake.pop();
+            }
+            draw();
+        }
+        // 그리기
+        function draw() {
+            // 배경
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 그리드
+            ctx.strokeStyle = '#2a2a4e';
+            ctx.lineWidth = 0.5;
+            for (let i = 0; i <= tileCount; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * gridSize, 0);
+                ctx.lineTo(i * gridSize, canvas.height);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(0, i * gridSize);
+                ctx.lineTo(canvas.width, i * gridSize);
+                ctx.stroke();
+            }
+            // 뱀 그리기
+            snake.forEach((segment, index) => {
+                const gradient = ctx.createRadialGradient(
+                    segment.x * gridSize + gridSize / 2,
+                    segment.y * gridSize + gridSize / 2,
+                    0,
+                    segment.x * gridSize + gridSize / 2,
+                    segment.y * gridSize + gridSize / 2,
+                    gridSize / 2
+                );
+                
+                if (index === 0) {
+                    gradient.addColorStop(0, '#34d399');
+                    gradient.addColorStop(1, '#10b981');
+                } else {
+                    gradient.addColorStop(0, '#10b981');
+                    gradient.addColorStop(1, '#059669');
+                }
+                
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.roundRect(
+                    segment.x * gridSize + 1,
+                    segment.y * gridSize + 1,
+                    gridSize - 2,
+                    gridSize - 2,
+                    4
+                );
+                ctx.fill();
+                
+                // 눈 (머리에만)
+                if (index === 0) {
+                    ctx.fillStyle = 'white';
+                    let eyeX1, eyeX2, eyeY1, eyeY2;
+                    
+                    switch (direction) {
+                        case 'right':
+                            eyeX1 = eyeX2 = segment.x * gridSize + 14;
+                            eyeY1 = segment.y * gridSize + 6;
+                            eyeY2 = segment.y * gridSize + 12;
+                            break;
+                        case 'left':
+                            eyeX1 = eyeX2 = segment.x * gridSize + 6;
+                            eyeY1 = segment.y * gridSize + 6;
+                            eyeY2 = segment.y * gridSize + 12;
+                            break;
+                        case 'up':
+                            eyeY1 = eyeY2 = segment.y * gridSize + 6;
+                            eyeX1 = segment.x * gridSize + 6;
+                            eyeX2 = segment.x * gridSize + 12;
+                            break;
+                        case 'down':
+                            eyeY1 = eyeY2 = segment.y * gridSize + 14;
+                            eyeX1 = segment.x * gridSize + 6;
+                            eyeX2 = segment.x * gridSize + 12;
+                            break;
+                    }
+                    
+                    ctx.beginPath();
+                    ctx.arc(eyeX1, eyeY1, 2, 0, Math.PI * 2);
+                    ctx.arc(eyeX2, eyeY2, 2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+            // 음식 그리기
+            ctx.font = '16px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('🍎', food.x * gridSize + gridSize / 2, food.y * gridSize + gridSize / 2);
+        }
+        // 방향 변경
+        function changeDirection(newDirection) {
+            const opposites = { up: 'down', down: 'up', left: 'right', right: 'left' };
+            if (newDirection !== opposites[direction]) {
+                nextDirection = newDirection;
+            }
+        }
+        // 키보드 입력
+        document.addEventListener('keydown', (e) => {
+            if (!isPlaying) return;
+            
+            const keyMap = {
+                'ArrowUp': 'up', 'KeyW': 'up',
+                'ArrowDown': 'down', 'KeyS': 'down',
+                'ArrowLeft': 'left', 'KeyA': 'left',
+                'ArrowRight': 'right', 'KeyD': 'right'
+            };
+            
+            if (keyMap[e.code]) {
+                e.preventDefault();
+                changeDirection(keyMap[e.code]);
+            }
+        });
+        // 게임 종료
+        async function endGame() {
+            isPlaying = false;
+            clearInterval(gameLoop);
+            
+            document.getElementById('startBtn').textContent = '게임 시작';
+            document.getElementById('startBtn').disabled = false;
+            document.getElementById('finalScore').textContent = score;
+            
+            // 최고 점수 갱신 확인
+            const isNewHighScore = score > userHighScore;
+            document.getElementById('newHighScore').classList.toggle('hidden', !isNewHighScore);
+            
+            if (isNewHighScore) {
+                userHighScore = score;
+                document.getElementById('highScore').textContent = userHighScore;
+            }
+            
+            // 점수 저장
+            await saveScore();
+            
+            // 순위표 로드
+            await loadLeaderboard();
+            
+            // 모달 표시
+            document.getElementById('gameOverModal').classList.remove('hidden');
+        }
+        // 점수 저장
+        async function saveScore() {
+            if (!currentUser || score === 0) return;
+            
+            const displayName = currentUser.displayName || currentUser.email.split('@')[0];
+            
+            try {
+                // 게임 기록 저장
+                await database.ref('scores').push({
+                    odorUserId: currentUser.uid,
+                    name: displayName,
+                    score: score,
+                    timestamp: Date.now()
+                });
+                
+                // 최고 점수 갱신
+                if (score >= userHighScore) {
+                    await database.ref('users/' + currentUser.uid + '/highScore').set(score);
+                    await database.ref('leaderboard/' + currentUser.uid).set({
+                        name: displayName,
+                        score: score,
+                        timestamp: Date.now()
+                    });
+                }
+            } catch (error) {
+                console.log('점수 저장 실패:', error);
+            }
+        }
+        // 순위표 로드
+        async function loadLeaderboard() {
+            const leaderboardEl = document.getElementById('leaderboard');
+            leaderboardEl.innerHTML = '<div class="text-gray-500 text-center">로딩 중...</div>';
+            
+            try {
+                const snapshot = await database.ref('leaderboard')
+                    .orderByChild('score')
+                    .limitToLast(10)
+                    .once('value');
+                
+                const scores = [];
+                snapshot.forEach(child => {
+                    scores.push({ id: child.key, ...child.val() });
+                });
+                
+                scores.sort((a, b) => b.score - a.score);
+                
+                if (scores.length === 0) {
+                    leaderboardEl.innerHTML = '<div class="text-gray-500 text-center">아직 기록이 없습니다.</div>';
+                    return;
+                }
+                
+                leaderboardEl.innerHTML = scores.map((item, index) => {
+                    const isMe = currentUser && item.id === currentUser.uid;
+                    const medals = ['🥇', '🥈', '🥉'];
+                    const medal = medals[index] || `${index + 1}.`;
+                    
+                    return `
+                        <div class="rank-item flex items-center justify-between py-2 px-3 rounded-lg mb-1 ${isMe ? 'bg-emerald-500/20 border border-emerald-500/50' : 'bg-gray-800/50'}" 
+                             style="animation-delay: ${index * 0.1}s">
+                            <div class="flex items-center gap-3">
+                                <span class="text-lg">${medal}</span>
+                                <span class="${isMe ? 'text-emerald-400 font-bold' : 'text-gray-300'}">${item.name}</span>
+                            </div>
+                            <span class="pixel-font text-yellow-400 text-sm">${item.score}</span>
+                        </div>
+                    `;
+                }).join('');
+            } catch (error) {
+                leaderboardEl.innerHTML = '<div class="text-gray-500 text-center">순위를 불러올 수 없습니다.</div>';
+                console.log('순위 로드 실패:', error);
+            }
+        }
+        // 게임 재시작
+        function restartGame() {
+            closeModal();
+            startGame();
+        }
+        // 모달 닫기
+        function closeModal() {
+            document.getElementById('gameOverModal').classList.add('hidden');
+        }
+        // Enter 키로 로그인/회원가입
+        document.getElementById('loginPassword').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') login();
+        });
+        
+        document.getElementById('registerPassword').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') register();
+        });
+        // 초기 게임 화면 그리기
+        initGame();
+    </script>
+</body>
+</html>
